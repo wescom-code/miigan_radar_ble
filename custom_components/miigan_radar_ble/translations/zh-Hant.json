@@ -1,0 +1,127 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "連接 MIIGAN 毫米波雷達設備",
+        "description": "請選擇已搜尋到的藍牙設備，或手動輸入設備藍牙 MAC 地址。",
+        "data": {
+          "mac": "藍牙地址 (MAC)",
+          "name": "設備名稱 (可選)"
+        }
+      },
+      "bluetooth_confirm": {
+        "title": "發現 MIIGAN 毫米波雷達設備",
+        "description": "是否要將設備 {name} ({mac}) 新增至 Home Assistant？"
+      }
+    },
+    "abort": {
+      "already_configured": "該設備已經配置過了。"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "MIIGAN 雷達選項設定",
+        "data": {
+          "poll_interval": "全量狀態校驗週期 (秒)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "presence": {
+        "name": "有人存在"
+      },
+      "motion": {
+        "name": "運動偵測"
+      }
+    },
+    "sensor": {
+      "presence_detail": {
+        "name": "詳細存在狀態",
+        "state": {
+          "unoccupied": "無人",
+          "motion": "運動",
+          "stationary": "微動/靜止"
+        }
+      },
+      "distance": {
+        "name": "目標距離"
+      },
+      "ambient_light": {
+        "name": "環境光敏狀態",
+        "state": {
+          "dark": "黑暗",
+          "dim": "昏暗",
+          "bright": "明亮"
+        }
+      }
+    },
+    "switch": {
+      "breaker_switch": {
+        "name": "通斷器開關"
+      },
+      "radar_switch": {
+        "name": "雷達開關"
+      },
+      "storage_switch": {
+        "name": "斷電記憶開關"
+      },
+      "gate_switch": {
+        "name": "檢測範圍 {distance}"
+      }
+    },
+    "select": {
+      "work_mode": {
+        "name": "工作模式",
+        "state": {
+          "radar_induction": "雷達感應",
+          "fast_test": "快速測試",
+          "regular_control": "常規燈控"
+        }
+      },
+      "duration_mode": {
+        "name": "常規燈控狀態",
+        "state": {
+          "normally_off": "常滅",
+          "normally_on": "常亮"
+        }
+      },
+      "light_delay": {
+        "name": "有人亮燈時長"
+      },
+      "standby_time": {
+        "name": "守候時長"
+      },
+      "photosensitive_mode": {
+        "name": "光敏功能設定",
+        "state": {
+          "dark": "黑暗",
+          "dim": "昏暗",
+          "bright": "明亮",
+          "disabled": "不啟用"
+        }
+      }
+    },
+    "number": {
+      "sensitivity": {
+        "name": "雷達靈敏度"
+      },
+      "standby_brightness": {
+        "name": "守候亮度"
+      }
+    },
+    "button": {
+      "locate": {
+        "name": "尋燈定位"
+      },
+      "refresh_data": {
+        "name": "重新讀取設備參數"
+      },
+      "factory_reset": {
+        "name": "恢復原廠設定"
+      }
+    }
+  }
+}

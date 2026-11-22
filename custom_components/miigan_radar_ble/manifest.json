@@ -1,0 +1,19 @@
+{
+  "domain": "miigan_radar_ble",
+  "name": "MIIGAN Radar BLE",
+  "version": "1.0.0",
+  "documentation": "https://github.com/custom-components/miigan_radar_ble",
+  "dependencies": ["bluetooth"],
+  "requirements": ["bleak>=0.20.0"],
+  "codeowners": [],
+  "config_flow": true,
+  "iot_class": "local_push",
+  "bluetooth": [
+    {
+      "service_uuid": "0000fee0-0000-1000-8000-00805f9b34fb"
+    },
+    {
+      "local_name": "MS_BLE_*"
+    }
+  ]
+}

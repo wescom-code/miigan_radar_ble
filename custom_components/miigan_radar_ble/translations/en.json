@@ -1,0 +1,127 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect MIIGAN Radar BLE Device",
+        "description": "Select a discovered Bluetooth device or enter its MAC address manually.",
+        "data": {
+          "mac": "Bluetooth MAC Address",
+          "name": "Device Name (Optional)"
+        }
+      },
+      "bluetooth_confirm": {
+        "title": "Discovered MIIGAN Radar Device",
+        "description": "Do you want to add {name} ({mac}) to Home Assistant?"
+      }
+    },
+    "abort": {
+      "already_configured": "This device is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "MIIGAN Radar Options",
+        "data": {
+          "poll_interval": "Full status sync interval (seconds)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "presence": {
+        "name": "Occupancy"
+      },
+      "motion": {
+        "name": "Motion"
+      }
+    },
+    "sensor": {
+      "presence_detail": {
+        "name": "Presence Detail",
+        "state": {
+          "unoccupied": "Unoccupied",
+          "motion": "Motion",
+          "stationary": "Stationary"
+        }
+      },
+      "distance": {
+        "name": "Target Distance"
+      },
+      "ambient_light": {
+        "name": "Ambient Light",
+        "state": {
+          "dark": "Dark",
+          "dim": "Dim",
+          "bright": "Bright"
+        }
+      }
+    },
+    "switch": {
+      "breaker_switch": {
+        "name": "Breaker Switch"
+      },
+      "radar_switch": {
+        "name": "Radar Switch"
+      },
+      "storage_switch": {
+        "name": "Power-off Memory"
+      },
+      "gate_switch": {
+        "name": "Detection Range {distance}"
+      }
+    },
+    "select": {
+      "work_mode": {
+        "name": "Working Mode",
+        "state": {
+          "radar_induction": "Radar Induction",
+          "fast_test": "Fast Test",
+          "regular_control": "Regular Control"
+        }
+      },
+      "duration_mode": {
+        "name": "Regular Light Control State",
+        "state": {
+          "normally_off": "Normally Off",
+          "normally_on": "Normally On"
+        }
+      },
+      "light_delay": {
+        "name": "Light Delay Duration"
+      },
+      "standby_time": {
+        "name": "Standby Duration"
+      },
+      "photosensitive_mode": {
+        "name": "Photosensitive Threshold",
+        "state": {
+          "dark": "Dark",
+          "dim": "Dim",
+          "bright": "Bright",
+          "disabled": "Disabled"
+        }
+      }
+    },
+    "number": {
+      "sensitivity": {
+        "name": "Radar Sensitivity"
+      },
+      "standby_brightness": {
+        "name": "Standby Brightness"
+      }
+    },
+    "button": {
+      "locate": {
+        "name": "Locate Device"
+      },
+      "refresh_data": {
+        "name": "Refresh Device Data"
+      },
+      "factory_reset": {
+        "name": "Factory Reset"
+      }
+    }
+  }
+}
