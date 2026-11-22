@@ -8,6 +8,7 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntityDescription,
 )
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -25,6 +26,13 @@ BINARY_SENSOR_DESCRIPTIONS: tuple[BinarySensorEntityDescription, ...] = (
         key="motion",
         translation_key="motion",
         device_class=BinarySensorDeviceClass.MOTION,
+    ),
+    BinarySensorEntityDescription(
+        key="connected",
+        translation_key="connected",
+        device_class=BinarySensorDeviceClass.CONNECTIVITY,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
     ),
 )
 
@@ -60,4 +68,14 @@ class MiiganBinarySensor(MiiganEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool:
         """Return true if the binary sensor is on."""
+        if self.entity_description.key == "connected":
+            return self.coordinator.is_connected
         return bool(self.coordinator.data.get(self.entity_description.key, False))
+
+    @property
+    def available(self) -> bool:
+        """Return True if binary sensor is available."""
+        # Connection status diagnostic entity is always available so it displays Off when disconnected
+        if self.entity_description.key == "connected":
+            return True
+        return super().available

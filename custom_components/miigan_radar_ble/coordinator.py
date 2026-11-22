@@ -11,6 +11,11 @@ from bleak import BleakClient
 from bleak.exc import BleakError
 
 from homeassistant.components import bluetooth
+from homeassistant.components.bluetooth import (
+    BluetoothChange,
+    BluetoothScanningMode,
+    BluetoothServiceInfoBleak,
+)
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
@@ -22,6 +27,32 @@ from .const import (
 )
 from .devices import get_device_handler
 from .protocol import build_query_full_data, parse_response_packet
+
+try:
+    from bleak_retry_connector import (
+        BleakClientWithServiceCache,
+        close_stale_connections_by_address,
+        establish_connection,
+    )
+except ImportError:
+    BleakClientWithServiceCache = BleakClient  # type: ignore[misc,assignment]
+
+    async def close_stale_connections_by_address(address: str) -> None:
+        """Fallback when bleak-retry-connector is not available."""
+
+    async def establish_connection(
+        client_class: type[BleakClient],
+        device: Any,
+        name: str,
+        disconnected_callback: Any = None,
+        max_attempts: int = 3,
+        use_services_cache: bool = True,
+        ble_device_callback: Any = None,
+    ) -> BleakClient:
+        """Fallback connection without retry connector."""
+        client = client_class(device, disconnected_callback=disconnected_callback)
+        await client.connect(timeout=15.0)
+        return client
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -40,7 +71,7 @@ class MiiganDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.mac = mac.upper()
         self.device_name = name
         self.device = get_device_handler(self.mac, self.device_name)
-        
+
         # State store
         self.data: dict[str, Any] = {
             "presence": False,
@@ -65,61 +96,231 @@ class MiiganDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         self._client: BleakClient | None = None
         self._lock = asyncio.Lock()
+        self._connect_lock = asyncio.Lock()
         self._is_connecting = False
+        self._connected = False
+        self._ble_device: Any | None = None
+        self._rssi: int | None = None
+        self._consecutive_connect_failures: int = 0
         self._disconnect_callbacks: list[callback] = []
 
     @property
     def is_connected(self) -> bool:
         """Return True if BLE client is actively connected."""
-        return self._client is not None and self._client.is_connected
+        return self._connected and self._client is not None and self._client.is_connected
+
+    @property
+    def rssi(self) -> int | None:
+        """Return the most recently received BLE advertisement RSSI."""
+        return self._rssi
+
+    async def async_setup(self) -> None:
+        """Initiate background initial connection."""
+        self.hass.async_create_task(self.async_ensure_connected())
+
+    @callback
+    def handle_bluetooth_advertisement(
+        self,
+        service_info: BluetoothServiceInfoBleak,
+        change: Any = None,
+    ) -> None:
+        """Handle incoming bluetooth advertisement."""
+        if service_info.device:
+            self._ble_device = service_info.device
+        if service_info.rssi is not None and self._rssi != service_info.rssi:
+            self._rssi = service_info.rssi
+            self.async_update_listeners()
+
+        # Proactively trigger reconnect when fresh advertisement is heard after a disconnect
+        if not self.is_connected and not self._is_connecting and service_info.device:
+            self._consecutive_connect_failures = 0
+            _LOGGER.debug(
+                "Fresh advertisement from %s (RSSI: %s), triggering background reconnect",
+                self.mac,
+                service_info.rssi,
+            )
+            self.hass.async_create_task(self.async_ensure_connected())
+
+    def _get_ble_device(self) -> Any:
+        """Fetch fresh BLE device from HA bluetooth manager with multi-tier fallback."""
+        clean_mac = self.mac.upper()
+
+        # 1. Preferred: HA bluetooth manager connectable device
+        dev = bluetooth.async_ble_device_from_address(
+            self.hass, clean_mac, connectable=True
+        )
+        if dev is not None:
+            self._ble_device = dev
+            return dev
+
+        # 2. Fallback: non-connectable marked device
+        dev_any = bluetooth.async_ble_device_from_address(
+            self.hass, clean_mac, connectable=False
+        )
+        if dev_any is not None:
+            self._ble_device = dev_any
+            return dev_any
+
+        # 3. Fallback: search all discovered service info
+        for info in bluetooth.async_discovered_service_info(self.hass, connectable=False):
+            if info.address.upper() == clean_mac:
+                self._ble_device = info.device
+                return info.device
+
+        # 4. Fallback: cached device from previous advertisement
+        if self._ble_device is not None:
+            return self._ble_device
+
+        _LOGGER.debug(
+            "BLE device %s waiting for fresh advertisement from HA bluetooth scanner",
+            self.mac,
+        )
+        return None
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Periodic background refresh to sync full data."""
-        if not self.is_connected:
-            try:
-                await self.async_ensure_connected()
-            except Exception as err:
-                _LOGGER.debug("Could not connect to %s during periodic poll: %s", self.mac, err)
-                return self.data
+        if not self.is_connected and not self._is_connecting:
+            await self.async_ensure_connected()
 
-        try:
-            await self.async_send_command(build_query_full_data())
-        except Exception as err:
-            _LOGGER.debug("Error requesting full data from %s: %s", self.mac, err)
+        if self.is_connected and self._client:
+            try:
+                cmd = build_query_full_data()
+                await self._client.write_gatt_char(
+                    WRITE_CHAR_UUID, cmd, response=True
+                )
+            except Exception as err:
+                _LOGGER.debug(
+                    "Error requesting full data from %s: %s", self.mac, err
+                )
 
         return self.data
 
-    async def async_ensure_connected(self) -> None:
+    async def async_ensure_connected(self) -> bool:
         """Ensure connection to the device and active notification subscription."""
-        async with self._lock:
+        async with self._connect_lock:
             if self.is_connected:
-                return
+                return True
 
-            ble_device = bluetooth.async_ble_device_from_address(
-                self.hass, self.mac, connectable=True
-            )
+            ble_device = self._get_ble_device()
             if not ble_device:
-                raise UpdateFailed(f"Could not find BLE device {self.mac}")
+                _LOGGER.debug("BLE device %s not available to connect yet", self.mac)
+                return False
 
-            _LOGGER.debug("Connecting to MIIGAN BLE device: %s", self.mac)
-            client = BleakClient(ble_device, disconnected_callback=self._on_disconnected)
-            await client.connect(timeout=15.0)
+            self._is_connecting = True
+            # Clean up stale client instance before connecting
+            if self._client is not None:
+                try:
+                    if self._client.is_connected:
+                        await self._client.disconnect()
+                except Exception:
+                    pass
+                self._client = None
 
-            # Subscribe to notifications
-            await client.start_notify(NOTIFY_CHAR_UUID, self._on_notification)
-            self._client = client
-            _LOGGER.info("Connected and subscribed to %s", self.mac)
+            try:
+                # 1. Close stale connection handles (vital for ESPHome BT Proxies)
+                try:
+                    from bleak_retry_connector import close_stale_connections_by_address
+                    await close_stale_connections_by_address(self.mac)
+                except Exception:
+                    pass
 
-            # Initial query for full state
-            cmd = build_query_full_data()
-            await client.write_gatt_char(WRITE_CHAR_UUID, cmd, response=True)
+                _LOGGER.info(
+                    "Connecting to MIIGAN BLE device: %s via establish_connection",
+                    self.mac,
+                )
+                client = await establish_connection(
+                    BleakClientWithServiceCache,
+                    ble_device,
+                    self.device_name,
+                    disconnected_callback=self._on_disconnected,
+                    max_attempts=3,
+                    use_services_cache=False,
+                )
 
+                # 2. Subscribe to notifications
+                await client.start_notify(NOTIFY_CHAR_UUID, self._on_notification)
+                self._client = client
+                self._connected = True
+                self.async_update_listeners()
+                _LOGGER.info(
+                    "Connected and subscribed to %s successfully", self.mac
+                )
+
+                # 3. Settle delay after subscription before sending commands (matches kkl_ble)
+                await asyncio.sleep(0.5)
+
+                # 4. Request complete status from device
+                cmd = build_query_full_data()
+                await client.write_gatt_char(
+                    WRITE_CHAR_UUID, cmd, response=True
+                )
+                self._consecutive_connect_failures = 0
+                return True
+
+            except (BleakError, asyncio.TimeoutError, Exception) as err:
+                _LOGGER.warning(
+                    "Failed to establish connection to %s: %s", self.mac, err
+                )
+                try:
+                    from bleak_retry_connector import close_stale_connections_by_address
+                    await close_stale_connections_by_address(self.mac)
+                except Exception:
+                    pass
+
+                if self._client is not None:
+                    try:
+                        if self._client.is_connected:
+                            await self._client.disconnect()
+                    except Exception:
+                        pass
+                    self._client = None
+                self._ble_device = None
+                self._connected = False
+
+                self._consecutive_connect_failures += 1
+                if self.hass.is_running and self._consecutive_connect_failures <= 3:
+                    retry_delay = 5.0 * self._consecutive_connect_failures
+                    _LOGGER.debug(
+                        "Scheduling fast connection retry (%d/3) in %.1fs for %s",
+                        self._consecutive_connect_failures,
+                        retry_delay,
+                        self.mac,
+                    )
+                    self.hass.loop.call_later(
+                        retry_delay,
+                        lambda: self.hass.async_create_task(self.async_ensure_connected()),
+                    )
+                return False
+            finally:
+                self._is_connecting = False
+
+    @callback
     def _on_disconnected(self, client: BleakClient) -> None:
         """Handle disconnection event."""
         _LOGGER.warning("Disconnected from MIIGAN BLE device: %s", self.mac)
+        self._connected = False
         self._client = None
+        self._ble_device = None
+        self.async_update_listeners()
+
+        try:
+            from bleak_retry_connector import close_stale_connections_by_address
+            self.hass.async_create_task(close_stale_connections_by_address(self.mac))
+        except Exception:
+            pass
+
         for cb in self._disconnect_callbacks:
-            cb()
+            try:
+                cb()
+            except Exception:
+                pass
+
+        # Schedule automatic reconnection after 3 seconds
+        if self.hass.is_running and not self._is_connecting:
+            self.hass.loop.call_later(
+                3.0,
+                lambda: self.hass.async_create_task(self.async_ensure_connected()),
+            )
 
     def _on_notification(self, sender: Any, data: bytearray) -> None:
         """Handle incoming notification packet from device."""
@@ -128,43 +329,74 @@ class MiiganDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
 
         cmd_id, val = parsed
-        _LOGGER.debug("Received packet from %s: Cmd=0x%02X Val=%s", self.mac, cmd_id, val)
+        _LOGGER.debug(
+            "Received packet from %s: Cmd=0x%02X Val=%s", self.mac, cmd_id, val
+        )
 
         changed = self.device.process_incoming_packet(cmd_id, val, self.data)
         if changed:
             self.async_set_updated_data(self.data)
 
     async def async_send_command(self, packet: bytes) -> bool:
-        """Send command packet to device and handle connection if needed."""
-        async with self._lock:
-            if not self.is_connected:
-                ble_device = bluetooth.async_ble_device_from_address(
-                    self.hass, self.mac, connectable=True
+        """Send command packet to device with timeout protection."""
+        if not self.is_connected:
+            connected = await self.async_ensure_connected()
+            if not connected:
+                _LOGGER.warning(
+                    "Cannot send command: %s is currently disconnected",
+                    self.mac,
                 )
-                if not ble_device:
-                    _LOGGER.error("BLE device %s not available to send command", self.mac)
-                    return False
+                return False
 
-                client = BleakClient(ble_device, disconnected_callback=self._on_disconnected)
-                await client.connect(timeout=15.0)
-                await client.start_notify(NOTIFY_CHAR_UUID, self._on_notification)
-                self._client = client
+        async with self._lock:
+            if not self.is_connected or not self._client:
+                _LOGGER.warning(
+                    "Device %s disconnected before write", self.mac
+                )
+                return False
 
             try:
-                await self._client.write_gatt_char(WRITE_CHAR_UUID, packet, response=True)
-                _LOGGER.debug("Successfully sent command %s to %s", packet.hex().upper(), self.mac)
-                return True
-            except BleakError as err:
-                _LOGGER.error("Failed to write to %s: %s", self.mac, err)
+                async with asyncio.timeout(5.0):
+                    await self._client.write_gatt_char(
+                        WRITE_CHAR_UUID, packet, response=True
+                    )
+                    _LOGGER.debug(
+                        "Successfully sent command %s to %s",
+                        packet.hex().upper(),
+                        self.mac,
+                    )
+                    return True
+            except TimeoutError:
+                _LOGGER.error(
+                    "Timed out waiting to send command to %s", self.mac
+                )
                 return False
+            except (BleakError, Exception) as err:
+                _LOGGER.error("BLE write error on %s: %s", self.mac, err)
+                return False
+
+    async def async_unload(self) -> None:
+        """Unload coordinator and clean up resources."""
+        await self.async_disconnect()
 
     async def async_disconnect(self) -> None:
         """Disconnect BLE client."""
-        async with self._lock:
+        async with self._connect_lock:
+            self._connected = False
             if self._client and self._client.is_connected:
                 try:
                     await self._client.stop_notify(NOTIFY_CHAR_UUID)
                 except Exception:
                     pass
-                await self._client.disconnect()
+                try:
+                    await self._client.disconnect()
+                except Exception:
+                    pass
             self._client = None
+            self._ble_device = None
+            self.async_update_listeners()
+            try:
+                from bleak_retry_connector import close_stale_connections_by_address
+                await close_stale_connections_by_address(self.mac)
+            except Exception:
+                pass

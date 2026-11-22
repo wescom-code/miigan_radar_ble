@@ -9,7 +9,11 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import UnitOfLength
+from homeassistant.const import (
+    EntityCategory,
+    SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
+    UnitOfLength,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -35,6 +39,15 @@ SENSOR_DESCRIPTIONS: tuple[SensorEntityDescription, ...] = (
         key="ambient_light",
         translation_key="ambient_light",
         icon="mdi:theme-light-dark",
+    ),
+    SensorEntityDescription(
+        key="rssi",
+        translation_key="rssi",
+        device_class=SensorDeviceClass.SIGNAL_STRENGTH,
+        native_unit_of_measurement=SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
     ),
 )
 
@@ -70,4 +83,14 @@ class MiiganSensor(MiiganEntity, SensorEntity):
     @property
     def native_value(self) -> str | int | float | None:
         """Return the state of the sensor."""
+        if self.entity_description.key == "rssi":
+            return self.coordinator.rssi
         return self.coordinator.data.get(self.entity_description.key)
+
+    @property
+    def available(self) -> bool:
+        """Return True if sensor is available."""
+        # RSSI is available if received from BLE advertisements even when disconnected
+        if self.entity_description.key == "rssi":
+            return self.coordinator.rssi is not None
+        return super().available

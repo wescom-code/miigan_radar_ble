@@ -1,10 +1,13 @@
 {
   "domain": "miigan_radar_ble",
   "name": "MIIGAN Radar BLE",
-  "version": "1.0.0",
+  "version": "1.0.4",
   "documentation": "https://github.com/custom-components/miigan_radar_ble",
   "dependencies": ["bluetooth"],
-  "requirements": ["bleak>=0.20.0"],
+  "requirements": [
+    "bleak>=0.20.0",
+    "bleak-retry-connector>=3.5.0"
+  ],
   "codeowners": [],
   "config_flow": true,
   "iot_class": "local_push",

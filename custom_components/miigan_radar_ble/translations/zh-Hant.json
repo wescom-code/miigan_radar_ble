@@ -35,6 +35,9 @@
       },
       "motion": {
         "name": "運動偵測"
+      },
+      "connected": {
+        "name": "藍牙連線狀態"
       }
     },
     "sensor": {
@@ -56,6 +59,9 @@
           "dim": "昏暗",
           "bright": "明亮"
         }
+      },
+      "rssi": {
+        "name": "訊號強度"
       }
     },
     "switch": {

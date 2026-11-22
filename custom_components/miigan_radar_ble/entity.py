@@ -21,6 +21,11 @@ class MiiganEntity(CoordinatorEntity[MiiganDataUpdateCoordinator]):
         self._attr_unique_id = f"{coordinator.mac}_{key}"
 
     @property
+    def available(self) -> bool:
+        """Return True if BLE client is actively connected."""
+        return self.coordinator.is_connected
+
+    @property
     def device_info(self) -> DeviceInfo:
         """Return device registry information."""
         return DeviceInfo(

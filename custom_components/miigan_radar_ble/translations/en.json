@@ -35,6 +35,9 @@
       },
       "motion": {
         "name": "Motion"
+      },
+      "connected": {
+        "name": "Bluetooth Connection"
       }
     },
     "sensor": {
@@ -56,6 +59,9 @@
           "dim": "Dim",
           "bright": "Bright"
         }
+      },
+      "rssi": {
+        "name": "Signal Strength"
       }
     },
     "switch": {

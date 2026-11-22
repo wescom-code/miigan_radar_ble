@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
+from homeassistant.components import bluetooth
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_MAC, CONF_NAME
 from homeassistant.core import HomeAssistant
@@ -23,11 +25,26 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     coordinator = MiiganDataUpdateCoordinator(hass, mac, name)
 
-    # Initial connection attempt in background or awaited
+    # Register Bluetooth advertisement callback with ACTIVE scanning
     try:
-        await coordinator.async_ensure_connected()
-    except Exception as err:
-        _LOGGER.warning("Initial BLE connection to %s failed: %s (will retry)", mac, err)
+        from homeassistant.components.bluetooth.match import (
+            BluetoothCallbackMatcher,
+        )
+        matcher: Any = BluetoothCallbackMatcher(address=coordinator.mac)
+    except (ImportError, TypeError):
+        matcher = {"address": coordinator.mac}
+
+    entry.async_on_unload(
+        bluetooth.async_register_callback(
+            hass,
+            coordinator.handle_bluetooth_advertisement,
+            matcher,
+            bluetooth.BluetoothScanningMode.ACTIVE,
+        )
+    )
+
+    # Initiate background connection
+    await coordinator.async_setup()
 
     hass.data[DOMAIN][entry.entry_id] = coordinator
 
@@ -44,7 +61,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     coordinator: MiiganDataUpdateCoordinator = hass.data[DOMAIN].get(entry.entry_id)
     if coordinator:
-        await coordinator.async_disconnect()
+        await coordinator.async_unload()
 
     if unload_ok:
         hass.data[DOMAIN].pop(entry.entry_id)
