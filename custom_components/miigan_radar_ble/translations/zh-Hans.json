@@ -66,13 +66,13 @@
     },
     "switch": {
       "breaker_switch": {
-        "name": "通断器开关"
+        "name": "守候功能"
       },
       "radar_switch": {
-        "name": "雷达开关"
+        "name": "雷达感应开关"
       },
       "storage_switch": {
-        "name": "断电记忆开关"
+        "name": "存在检测开关"
       },
       "gate_switch": {
         "name": "检测范围 {distance}"

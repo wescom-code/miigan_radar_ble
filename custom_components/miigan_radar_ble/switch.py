@@ -30,7 +30,8 @@ CORE_SWITCH_DESCRIPTIONS: tuple[SwitchEntityDescription, ...] = (
         key="breaker_switch",
         translation_key="breaker_switch",
         device_class=SwitchDeviceClass.SWITCH,
-        icon="mdi:power",
+        entity_category=EntityCategory.CONFIG,
+        icon="mdi:progress-clock",
     ),
     SwitchEntityDescription(
         key="radar_switch",
@@ -44,7 +45,7 @@ CORE_SWITCH_DESCRIPTIONS: tuple[SwitchEntityDescription, ...] = (
         translation_key="storage_switch",
         device_class=SwitchDeviceClass.SWITCH,
         entity_category=EntityCategory.CONFIG,
-        icon="mdi:memory",
+        icon="mdi:motion-sensor",
     ),
 )
 

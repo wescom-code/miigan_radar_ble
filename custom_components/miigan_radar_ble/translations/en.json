@@ -66,13 +66,13 @@
     },
     "switch": {
       "breaker_switch": {
-        "name": "Breaker Switch"
+        "name": "Standby Function"
       },
       "radar_switch": {
-        "name": "Radar Switch"
+        "name": "Radar Sensor Switch"
       },
       "storage_switch": {
-        "name": "Power-off Memory"
+        "name": "Presence Detection Switch"
       },
       "gate_switch": {
         "name": "Detection Range {distance}"

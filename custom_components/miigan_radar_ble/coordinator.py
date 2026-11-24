@@ -103,6 +103,20 @@ class MiiganDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._rssi: int | None = None
         self._consecutive_connect_failures: int = 0
         self._disconnect_callbacks: list[callback] = []
+        self._retry_timer_handle: asyncio.TimerHandle | None = None
+
+    def _schedule_reconnect(self, delay: float = 5.0) -> None:
+        """Schedule a background reconnect attempt if not already running."""
+        if not self.hass.is_running or self.is_connected or self._is_connecting:
+            return
+        if self._retry_timer_handle is not None:
+            self._retry_timer_handle.cancel()
+            self._retry_timer_handle = None
+
+        self._retry_timer_handle = self.hass.loop.call_later(
+            delay,
+            lambda: self.hass.async_create_task(self.async_ensure_connected()),
+        )
 
     @property
     def is_connected(self) -> bool:
@@ -134,6 +148,9 @@ class MiiganDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Proactively trigger reconnect when fresh advertisement is heard after a disconnect
         if not self.is_connected and not self._is_connecting and service_info.device:
             self._consecutive_connect_failures = 0
+            if self._retry_timer_handle is not None:
+                self._retry_timer_handle.cancel()
+                self._retry_timer_handle = None
             _LOGGER.debug(
                 "Fresh advertisement from %s (RSSI: %s), triggering background reconnect",
                 self.mac,
@@ -203,8 +220,16 @@ class MiiganDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
             ble_device = self._get_ble_device()
             if not ble_device:
-                _LOGGER.debug("BLE device %s not available to connect yet", self.mac)
+                _LOGGER.debug(
+                    "BLE device %s not available to connect yet, scheduling retry in 5.0s",
+                    self.mac,
+                )
+                self._schedule_reconnect(5.0)
                 return False
+
+            if self._retry_timer_handle is not None:
+                self._retry_timer_handle.cancel()
+                self._retry_timer_handle = None
 
             self._is_connecting = True
             # Clean up stale client instance before connecting
@@ -237,7 +262,11 @@ class MiiganDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     use_services_cache=False,
                 )
 
-                # 2. Subscribe to notifications
+                # 2. Settle delay after connection before GATT setup (matches kkl_ble)
+                # Gives ESPHome proxy and peripheral time to complete MTU exchange & conn param updates
+                await asyncio.sleep(0.5)
+
+                # 3. Subscribe to notifications
                 await client.start_notify(NOTIFY_CHAR_UUID, self._on_notification)
                 self._client = client
                 self._connected = True
@@ -246,10 +275,10 @@ class MiiganDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "Connected and subscribed to %s successfully", self.mac
                 )
 
-                # 3. Settle delay after subscription before sending commands (matches kkl_ble)
+                # 4. Settle delay after subscription before sending commands (matches kkl_ble)
                 await asyncio.sleep(0.5)
 
-                # 4. Request complete status from device
+                # 5. Request complete status from device
                 cmd = build_query_full_data()
                 await client.write_gatt_char(
                     WRITE_CHAR_UUID, cmd, response=True
@@ -286,10 +315,7 @@ class MiiganDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         retry_delay,
                         self.mac,
                     )
-                    self.hass.loop.call_later(
-                        retry_delay,
-                        lambda: self.hass.async_create_task(self.async_ensure_connected()),
-                    )
+                    self._schedule_reconnect(retry_delay)
                 return False
             finally:
                 self._is_connecting = False
@@ -316,11 +342,7 @@ class MiiganDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 pass
 
         # Schedule automatic reconnection after 3 seconds
-        if self.hass.is_running and not self._is_connecting:
-            self.hass.loop.call_later(
-                3.0,
-                lambda: self.hass.async_create_task(self.async_ensure_connected()),
-            )
+        self._schedule_reconnect(3.0)
 
     def _on_notification(self, sender: Any, data: bytearray) -> None:
         """Handle incoming notification packet from device."""
@@ -383,6 +405,9 @@ class MiiganDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Disconnect BLE client."""
         async with self._connect_lock:
             self._connected = False
+            if self._retry_timer_handle is not None:
+                self._retry_timer_handle.cancel()
+                self._retry_timer_handle = None
             if self._client and self._client.is_connected:
                 try:
                     await self._client.stop_notify(NOTIFY_CHAR_UUID)
