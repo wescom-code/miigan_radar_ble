@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -30,8 +31,9 @@ class MiiganEntity(CoordinatorEntity[MiiganDataUpdateCoordinator]):
         """Return device registry information."""
         return DeviceInfo(
             identifiers={(DOMAIN, self.coordinator.mac)},
+            connections={(getattr(dr, "CONNECTION_BLUETOOTH", "bluetooth"), self.coordinator.mac)},
             name=self.coordinator.data.get("device_name") or self.coordinator.device_name,
             manufacturer="MIIGAN (覓感科技)",
             model=self.coordinator.device.model,
-            sw_version=self.coordinator.data.get("firmware_version"),
+            sw_version=self.coordinator.data.get("firmware_version") or self.coordinator.device.firmware_version,
         )

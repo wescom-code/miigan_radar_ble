@@ -23,7 +23,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     mac = entry.data[CONF_MAC]
     name = entry.data.get(CONF_NAME, f"MIIGAN Radar {mac[-5:]}")
 
-    coordinator = MiiganDataUpdateCoordinator(hass, mac, name)
+    coordinator = MiiganDataUpdateCoordinator(hass, mac, name, entry=entry)
 
     # Register Bluetooth advertisement callback with ACTIVE scanning
     try:
@@ -49,6 +49,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data[DOMAIN][entry.entry_id] = coordinator
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    # Proactively sync device registry (connections & firmware version if available)
+    coordinator._async_sync_device_registry()
 
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
 

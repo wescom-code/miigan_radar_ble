@@ -60,7 +60,13 @@ _LOGGER = logging.getLogger(__name__)
 class MiiganDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Coordinator to manage BLE connection, state tracking, and commands."""
 
-    def __init__(self, hass: HomeAssistant, mac: str, name: str) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        mac: str,
+        name: str,
+        entry: Any = None,
+    ) -> None:
         """Initialize the coordinator."""
         super().__init__(
             hass,
@@ -70,7 +76,9 @@ class MiiganDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self.mac = mac.upper()
         self.device_name = name
+        self.config_entry = entry
         self.device = get_device_handler(self.mac, self.device_name)
+        self._synced_registry_meta: tuple[Any, ...] | None = None
 
         # State store
         self.data: dict[str, Any] = {
@@ -91,7 +99,7 @@ class MiiganDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "sensitivity": 6,
             "standby_brightness": 30,
             "device_name": name,
-            "firmware_version": "1.0.0",
+            "firmware_version": None,
         }
 
         self._client: BleakClient | None = None
@@ -276,6 +284,7 @@ class MiiganDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._client = client
                 self._connected = True
                 self.async_update_listeners()
+                self._async_sync_device_registry()
                 _LOGGER.info(
                     "Connected and subscribed to %s successfully", self.mac
                 )
@@ -350,6 +359,74 @@ class MiiganDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not self._unloaded:
             self._schedule_reconnect(3.0)
 
+    def _async_sync_device_registry(self) -> None:
+        """Update Home Assistant device registry with latest model, firmware version, and connections."""
+        fw_version = self.data.get("firmware_version") or self.device.firmware_version
+        dev_name = self.data.get("device_name") or self.device_name
+        current_meta = (self.device.model, fw_version, dev_name)
+
+        if self._synced_registry_meta == current_meta:
+            return
+
+        try:
+            from homeassistant.helpers import device_registry as dr
+
+            dev_reg = dr.async_get(self.hass)
+            device_entry = None
+            entry_id = getattr(self.config_entry, "entry_id", None) if self.config_entry else None
+            if entry_id and hasattr(dev_reg, "async_get_device_by_identifier"):
+                try:
+                    device_entry = dev_reg.async_get_device_by_identifier((DOMAIN, self.mac), entry_id)
+                except Exception:
+                    device_entry = None
+            if not device_entry:
+                device_entry = dev_reg.async_get_device(identifiers={(DOMAIN, self.mac)})
+
+            if device_entry:
+                update_kwargs: dict[str, Any] = {
+                    "model": self.device.model,
+                }
+                if fw_version:
+                    update_kwargs["sw_version"] = str(fw_version)
+
+                # Ensure Bluetooth connection (dr.CONNECTION_BLUETOOTH, mac) is present in device registry
+                conn_bluetooth = (getattr(dr, "CONNECTION_BLUETOOTH", "bluetooth"), self.mac)
+                if conn_bluetooth not in device_entry.connections:
+                    try:
+                        update_kwargs["merge_connections"] = {conn_bluetooth}
+                    except Exception:
+                        pass
+
+                try:
+                    dev_reg.async_update_device(device_entry.id, **update_kwargs)
+                except TypeError:
+                    update_kwargs.pop("merge_connections", None)
+                    dev_reg.async_update_device(device_entry.id, **update_kwargs)
+
+                # Clean up legacy 'mac' connection and ensure 'bluetooth' connection is present
+                if any(c_type == "mac" for c_type, _ in device_entry.connections) or conn_bluetooth not in device_entry.connections:
+                    new_conns = {
+                        (c_type, c_id) for c_type, c_id in device_entry.connections if c_type != "mac"
+                    }
+                    new_conns.add(conn_bluetooth)
+                    device_entry.connections = new_conns
+                    if hasattr(dev_reg, "_async_schedule_save"):
+                        try:
+                            dev_reg._async_schedule_save()
+                        except Exception:
+                            pass
+
+                self._synced_registry_meta = current_meta
+                _LOGGER.debug(
+                    "Synced device registry for %s: model=%s, sw_version=%s, connections=%s",
+                    self.mac,
+                    self.device.model,
+                    fw_version,
+                    device_entry.connections,
+                )
+        except Exception as err:
+            _LOGGER.debug("Could not sync device registry for %s: %s", self.mac, err)
+
     def _on_notification(self, sender: Any, data: bytearray) -> None:
         """Handle incoming notification packet from device."""
         parsed = parse_response_packet(data)
@@ -363,6 +440,7 @@ class MiiganDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         changed = self.device.process_incoming_packet(cmd_id, val, self.data)
         if changed:
+            self._async_sync_device_registry()
             self.async_set_updated_data(self.data)
 
     async def async_send_command(self, packet: bytes) -> bool:
