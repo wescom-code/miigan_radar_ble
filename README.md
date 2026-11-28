@@ -2,7 +2,14 @@
 
 [English](README.md) | [繁體中文](README_zh.md)
 
+<img src="https://github.com/wescom-code/miigan_radar_ble/blob/57a3260ecf0eb0e56d8f30b838b268bfccd89164/custom_components/miigan_radar_ble/brand/icon.png" style="height:128px;" />
+
 A Home Assistant custom integration for **MIIGAN (覓感科技) 24GHz mmWave Human Presence Sensor Breakers** (BLE direct-connect version `MS_BLE_*`). Built for **Home Assistant 2024.12+**, it operates 100% locally over BLE with bidirectional real-time communication, Bluetooth auto-discovery, ESPHome Bluetooth Proxy support, discrete range gate masking, and a modular multi-device architecture.
+
+<p>
+  <img src="https://github.com/user-attachments/assets/07d6fb53-20a3-44c4-8a96-9d428beb9771" height="256" />
+  <img src="https://github.com/user-attachments/assets/9432a283-4a56-4bc1-81e3-6113f6d792d8" height="256" />
+</p>
 
 ---
 
@@ -47,6 +54,10 @@ A Home Assistant custom integration for **MIIGAN (覓感科技) 24GHz mmWave Hum
 
 7. **Multilingual Localization**:
    * Built-in translations for English (`en`), Traditional Chinese (`zh-Hant`), and Simplified Chinese (`zh-Hans`).
+
+<div>
+  <img src="https://github.com/user-attachments/assets/db2569cc-f133-4768-8b67-94ad086e568e" alt="HA Screenshot 1" height="720" />
+</div>
 
 ---
 
