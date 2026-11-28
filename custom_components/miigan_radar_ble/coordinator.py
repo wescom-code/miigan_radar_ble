@@ -104,10 +104,11 @@ class MiiganDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._consecutive_connect_failures: int = 0
         self._disconnect_callbacks: list[callback] = []
         self._retry_timer_handle: asyncio.TimerHandle | None = None
+        self._unloaded: bool = False
 
     def _schedule_reconnect(self, delay: float = 5.0) -> None:
         """Schedule a background reconnect attempt if not already running."""
-        if not self.hass.is_running or self.is_connected or self._is_connecting:
+        if self._unloaded or not self.hass.is_running or self.is_connected or self._is_connecting:
             return
         if self._retry_timer_handle is not None:
             self._retry_timer_handle.cancel()
@@ -139,6 +140,8 @@ class MiiganDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         change: Any = None,
     ) -> None:
         """Handle incoming bluetooth advertisement."""
+        if self._unloaded:
+            return
         if service_info.device:
             self._ble_device = service_info.device
         if service_info.rssi is not None and self._rssi != service_info.rssi:
@@ -214,9 +217,11 @@ class MiiganDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def async_ensure_connected(self) -> bool:
         """Ensure connection to the device and active notification subscription."""
+        if self._unloaded:
+            return False
         async with self._connect_lock:
-            if self.is_connected:
-                return True
+            if self._unloaded or self.is_connected:
+                return self.is_connected
 
             ble_device = self._get_ble_device()
             if not ble_device:
@@ -341,8 +346,9 @@ class MiiganDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             except Exception:
                 pass
 
-        # Schedule automatic reconnection after 3 seconds
-        self._schedule_reconnect(3.0)
+        # Schedule automatic reconnection after 3 seconds if not unloaded
+        if not self._unloaded:
+            self._schedule_reconnect(3.0)
 
     def _on_notification(self, sender: Any, data: bytearray) -> None:
         """Handle incoming notification packet from device."""
@@ -399,6 +405,10 @@ class MiiganDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def async_unload(self) -> None:
         """Unload coordinator and clean up resources."""
+        self._unloaded = True
+        if self._retry_timer_handle is not None:
+            self._retry_timer_handle.cancel()
+            self._retry_timer_handle = None
         await self.async_disconnect()
 
     async def async_disconnect(self) -> None:
@@ -420,6 +430,9 @@ class MiiganDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._client = None
             self._ble_device = None
             self.async_update_listeners()
+            if self._retry_timer_handle is not None:
+                self._retry_timer_handle.cancel()
+                self._retry_timer_handle = None
             try:
                 from bleak_retry_connector import close_stale_connections_by_address
                 await close_stale_connections_by_address(self.mac)

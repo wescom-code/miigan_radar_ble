@@ -1,7 +1,7 @@
 {
   "domain": "miigan_radar_ble",
   "name": "MIIGAN Radar BLE",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "documentation": "https://github.com/custom-components/miigan_radar_ble",
   "dependencies": ["bluetooth"],
   "requirements": [
