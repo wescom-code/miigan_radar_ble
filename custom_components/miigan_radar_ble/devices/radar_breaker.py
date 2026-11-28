@@ -62,6 +62,10 @@ class MiiganRadarBreakerDevice(MiiganDeviceBase):
             if state.get("presence_detail") != detail:
                 state["presence_detail"] = detail
                 changed = True
+            if not is_present and state.get("distance") != 0:
+                # Immediately zero out distance on unoccupied to avoid waiting for delayed 0x6B push
+                state["distance"] = 0
+                changed = True
 
         elif cmd_id == CMD_DISTANCE_READ:
             if state.get("distance") != value:
